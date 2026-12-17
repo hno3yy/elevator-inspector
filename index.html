@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="特检快记" />
+  <meta name="theme-color" content="#0F52BA" />
+  <title>特检快记</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./icon-180.png" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="stylesheet" href="./styles.css?v=12" />
+  <script src="./app.js?v=12" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- ==================== 主视图：当日检验清单 ==================== -->
+    <div id="mainView" class="view">
+      <div class="top-sticky">
+        <header class="top-header">
+          <div class="header-left">
+            <h1 class="app-title">特检快记</h1>
+            <span id="syncStatusPill" class="offline-pill" title="数据保存在本机浏览器，断网可用">本地离线存储</span>
+          </div>
+          <div class="header-actions">
+            <button type="button" id="btnOpenHistory" class="icon-btn">历史</button>
+            <button type="button" id="btnOpenSettings" class="icon-btn">设置</button>
+          </div>
+        </header>
+        <div id="liveDateTimeBar" class="live-datetime-bar" aria-live="polite">
+          <span class="live-dot"></span>
+          <span id="liveDateTimeText">正在同步当前时间...</span>
+          <span class="live-auto-tag">跨天自动开新日程</span>
+        </div>
+      </div>
+
+      <main class="main-content">
+        <div id="demoBanner" class="demo-banner hidden">
+          <div class="demo-banner-text">
+            当前展示示例数据（含电梯/厂车/起重），点右上角「设置 → 清空全部数据」即可开始今日检验。
+          </div>
+          <button type="button" id="btnDismissDemo" class="demo-close" aria-label="关闭提示">知道了</button>
+        </div>
+
+        <section id="dayHeader" class="day-header-bar" aria-label="当日日期与汇总">
+          <div class="day-header-main">
+            <span id="sessionDateLabel" class="day-header-date">12.17</span>
+            <span id="sessionUnitLabel" class="day-header-title hidden"></span>
+            <span id="sessionCountText" class="day-header-count">共 0 台</span>
+          </div>
+          <button type="button" id="btnEditDayTitle" class="day-header-edit-btn">改日期/标题</button>
+        </section>
+
+        <section id="recordsContainer" class="records-container" aria-label="检验记录列表">
+          <!-- 动态渲染按使用单位分组的设备卡片 -->
+        </section>
+      </main>
+
+      <footer class="sticky-bottom-bar">
+        <div class="bottom-row">
+          <button type="button" id="btnAddElevator" class="btn btn-primary">+ 电梯</button>
+          <button type="button" id="btnAddVehicle" class="btn btn-primary">+ 厂车</button>
+          <button type="button" id="btnAddCrane" class="btn btn-primary">+ 起重</button>
+        </div>
+        <div class="bottom-row">
+          <button type="button" id="btnSaveToNotes" class="btn btn-teal">存入备忘录</button>
+          <button type="button" id="btnCopyDayText" class="btn btn-outline">复制文本</button>
+          <button type="button" id="btnExportDayCsv" class="btn btn-outline">导出Excel</button>
+        </div>
+      </footer>
+    </div>
+
+    <!-- ==================== 录入/编辑全屏页 ==================== -->
+    <div id="editorView" class="view editor-view hidden" aria-hidden="true">
+      <header class="editor-header">
+        <button type="button" id="btnEditorCancel" class="text-btn">取消</button>
+        <h2 id="editorTitle" class="editor-title">新增记录</h2>
+        <button type="button" id="btnEditorSaveTop" class="text-btn text-btn-primary">保存</button>
+      </header>
+
+      <form id="editorForm" class="editor-body" autocomplete="off">
+        <!-- 设备大类切换（电梯 / 厂车 / 起重） -->
+        <section class="form-card">
+          <div id="grpEquipType" class="equip-switcher">
+            <button type="button" class="equip-tab-btn" data-equip-type="elevator">电梯</button>
+            <button type="button" class="equip-tab-btn" data-equip-type="vehicle">厂车</button>
+            <button type="button" class="equip-tab-btn" data-equip-type="crane">起重</button>
+          </div>
+        </section>
+
+        <!-- 通用：使用单位 + 编号 +（电梯同单位共用安全员/维保） -->
+        <section class="form-card">
+          <div class="field-group">
+            <div class="field-label-row">
+              <label for="inpProjectName" class="field-label">使用单位名称</label>
+              <button type="button" id="btnClearProject" class="mini-link-btn">换单位</button>
+            </div>
+            <input type="text" id="inpProjectName" class="text-input" placeholder="如：财源居、水岸华庭、某某厂" />
+            <div id="recentProjectsChips" class="chip-wrap"></div>
+          </div>
+
+          <div class="field-group">
+            <label for="inpUnitLabel" class="field-label">设备编号 / 梯号 / 位置（选填）</label>
+            <input type="text" id="inpUnitLabel" class="text-input" placeholder="如：1号梯、2#叉车、东跨10t行车" />
+            <div id="unitQuickChips" class="chip-wrap">
+              <button type="button" class="chip chip-compact" data-quick-unit="1号梯">1号梯</button>
+              <button type="button" class="chip chip-compact" data-quick-unit="2号梯">2号梯</button>
+              <button type="button" class="chip chip-compact" data-quick-unit="东梯">东梯</button>
+              <button type="button" class="chip chip-compact" data-quick-unit="西梯">西梯</button>
+            </div>
+          </div>
+
+          <div id="secUnitMetaInline" class="unit-meta-bar">
+            <button type="button" id="btnToggleUnitMeta" class="unit-meta-toggle">
+              <span id="unitMetaToggleSummary">安全管理员 / 维保单位（同使用单位共用）</span>
+              <span id="unitMetaArrow">▾</span>
+            </button>
+            <div id="unitMetaFields" class="grid-2-inputs hidden">
+              <input type="text" id="inpUnitSafetyMgr" class="text-input" placeholder="安全管理人员" />
+              <input type="text" id="inpUnitMaint" class="text-input" placeholder="维保单位" />
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== A. 电梯表单 ==================== -->
+        <div id="secElevatorAll" class="field-group">
+          <section class="form-card">
+            <div class="field-group">
+              <div class="field-label">梯种与检验性质</div>
+              <div id="grpCategory" class="chip-grid chip-grid-3"></div>
+              <div id="grpInspectionTags" class="chip-grid chip-grid-3"></div>
+              <input type="text" id="inpInspectionNote" class="text-input" placeholder="特别说明（选填，如：焕新、大修、复检）" />
+            </div>
+          </section>
+
+          <!-- 楼层（直梯与杂物显示，扶梯隐藏） -->
+          <section id="secFloors" class="form-card">
+            <div class="section-head">
+              <span class="section-title">楼层站</span>
+              <span id="floorPreviewBadge" class="badge badge-blue">未填层站</span>
+            </div>
+            <div id="grpFloorStartQuick" class="chip-grid chip-grid-5"></div>
+            <div class="floor-compact-row">
+              <button type="button" id="btnFloorStartNeg" class="neg-toggle-btn" aria-pressed="false">负</button>
+              <input type="number" id="inpFloorStart" class="num-input floor-num-input" inputmode="numeric" pattern="[0-9]*" placeholder="起始层" />
+              <span class="floor-sep">到</span>
+              <input type="number" id="inpFloorEnd" class="num-input floor-num-input" inputmode="numeric" pattern="[0-9]*" placeholder="最高层" />
+            </div>
+          </section>
+
+          <!-- 直梯紧凑勾选表（12行 + 附加项） -->
+          <section id="secStraightTable" class="form-card">
+            <div class="section-head">
+              <span class="section-title">直梯关键信息</span>
+              <span class="section-sub">左项右点，再点取消</span>
+            </div>
+            <div id="straightTableList" class="table-list"></div>
+            <div class="field-group">
+              <div class="field-label">其他常见项（多选）</div>
+              <div id="grpFeatures" class="chip-wrap"></div>
+            </div>
+          </section>
+
+          <!-- 扶梯紧凑勾选表（8行） -->
+          <section id="secEscalator" class="form-card hidden">
+            <div class="section-head">
+              <span class="section-title">自动扶梯关键信息</span>
+              <span class="section-sub">左项右点，再点取消</span>
+            </div>
+            <div id="escalatorTableList" class="table-list"></div>
+          </section>
+
+          <!-- 杂物梯紧凑勾选表 -->
+          <section id="secDumbwaiter" class="form-card hidden">
+            <div class="field-group">
+              <div class="field-label">人员是否可进入</div>
+              <div id="grpDumbwaiterEntry" class="table-list"></div>
+            </div>
+            <div class="field-group">
+              <div class="field-label">安全钳配置</div>
+              <div id="grpDumbwaiterSafety" class="table-list"></div>
+            </div>
+          </section>
+
+          <!-- 电梯品牌 -->
+          <section id="secBrand" class="form-card">
+            <div class="field-group">
+              <div class="field-label">品牌（选填）</div>
+              <div id="grpBrand" class="chip-wrap"></div>
+              <input type="text" id="inpBrand" class="text-input" placeholder="或直接输入品牌名" />
+            </div>
+          </section>
+        </div>
+
+        <!-- ==================== B. 厂车表单 ==================== -->
+        <div id="secVehicleAll" class="field-group hidden">
+          <section class="form-card">
+            <div class="section-head">
+              <span class="section-title">厂车关键信息</span>
+              <span class="section-sub">对照《厂车关键信息项》</span>
+            </div>
+            <div id="vehicleBasicTable" class="table-list"></div>
+            <div class="grid-2-inputs">
+              <input type="text" id="inpVehicleModel" class="text-input" placeholder="型号（选填）" />
+              <input type="text" id="inpVehicleMfgDate" class="text-input" placeholder="制造日期，如 2023.05" />
+            </div>
+          </section>
+
+          <section class="form-card">
+            <div class="section-head">
+              <span class="section-title">需注意检验项目（8项）</span>
+              <span class="section-sub">点条款标题看原文</span>
+            </div>
+            <div id="vehicleChecksList" class="check-list"></div>
+          </section>
+        </div>
+
+        <!-- ==================== C. 起重机械表单 ==================== -->
+        <div id="secCraneAll" class="field-group hidden">
+          <section class="form-card">
+            <div class="section-head">
+              <span class="section-title">起重机械关键信息</span>
+              <span class="section-sub">左项右点，再点取消</span>
+            </div>
+            <div id="craneTableList" class="table-list"></div>
+          </section>
+        </div>
+
+        <!-- 通用：其他需要记录的内容 -->
+        <section class="form-card">
+          <div class="field-group">
+            <label for="inpRemark" class="field-label">其他需要记录的内容（支持语音输入）</label>
+            <textarea id="inpRemark" class="text-area" rows="2" placeholder="如：异常情况、隐患整改、检验顺序等"></textarea>
+          </div>
+        </section>
+      </form>
+
+      <footer class="editor-bottom-bar">
+        <div class="preview-box">
+          <span class="preview-label">生成预览：</span>
+          <span id="editorPreviewText" class="preview-text"></span>
+        </div>
+        <div class="editor-btn-row">
+          <button type="button" id="btnSaveRecord" class="btn btn-outline btn-grow">保存</button>
+          <button type="button" id="btnSaveAndNext" class="btn btn-primary btn-grow">保存并再记一台</button>
+        </div>
+      </footer>
+    </div>
+
+    <!-- ==================== 弹窗：修改日期/标题 ==================== -->
+    <div id="sessionModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="sessionModalTitle">
+      <div class="modal-backdrop" data-close-modal="sessionModal"></div>
+      <div class="modal-sheet">
+        <div class="modal-header">
+          <h3 id="sessionModalTitle" class="modal-title">修改日期 / 标题</h3>
+          <button type="button" class="modal-close" data-close-modal="sessionModal">✕</button>
+        </div>
+        <div class="modal-body">
+          <div class="field-group">
+            <label for="inpSessionDate" class="field-label">检验日期</label>
+            <input type="date" id="inpSessionDate" class="text-input" />
+          </div>
+          <div class="field-group">
+            <label for="inpSessionUnit" class="field-label">当天标题 / 记忆点（选填）</label>
+            <input type="text" id="inpSessionUnit" class="text-input" placeholder="选填，随便写个好记的，如：片区/厂区名" />
+            <div id="sessionUnitChips" class="chip-wrap"></div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" data-close-modal="sessionModal">取消</button>
+          <button type="button" id="btnSaveSession" class="btn btn-primary btn-grow">确定</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== 弹窗：编辑同单位安全员/维保 ==================== -->
+    <div id="unitMetaModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="unitMetaModalTitle">
+      <div class="modal-backdrop" data-close-modal="unitMetaModal"></div>
+      <div class="modal-sheet">
+        <div class="modal-header">
+          <h3 id="unitMetaModalTitle" class="modal-title">使用单位共用信息</h3>
+          <button type="button" class="modal-close" data-close-modal="unitMetaModal">✕</button>
+        </div>
+        <div class="modal-body">
+          <div class="field-group">
+            <label for="inpModalSafetyMgr" class="field-label">安全管理人员</label>
+            <input type="text" id="inpModalSafetyMgr" class="text-input" placeholder="输入安全管理人员姓名" />
+          </div>
+          <div class="field-group">
+            <label for="inpModalMaintUnit" class="field-label">维保单位</label>
+            <input type="text" id="inpModalMaintUnit" class="text-input" placeholder="输入或点选维保单位" />
+            <div id="modalMaintUnitChips" class="chip-wrap"></div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" data-close-modal="unitMetaModal">取消</button>
+          <button type="button" id="btnSaveUnitMeta" class="btn btn-primary btn-grow">保存</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== 弹窗：历史日程与搜索 ==================== -->
+    <div id="historyModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="historyModalTitle">
+      <div class="modal-backdrop" data-close-modal="historyModal"></div>
+      <div class="modal-sheet modal-sheet-tall">
+        <div class="modal-header">
+          <h3 id="historyModalTitle" class="modal-title">历史日程与搜索</h3>
+          <button type="button" class="modal-close" data-close-modal="historyModal">✕</button>
+        </div>
+        <div class="modal-body">
+          <div class="history-top-bar">
+            <input type="search" id="inpHistorySearch" class="text-input flex-1" placeholder="搜索日期、单位、编号或备注..." />
+            <button type="button" id="btnNewTodayFromHistory" class="btn btn-small btn-primary">+ 新建今日</button>
+          </div>
+          <div id="historyList" class="history-list"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== 弹窗：数据管理与自定义常用项 ==================== -->
+    <div id="settingsModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
+      <div class="modal-backdrop" data-close-modal="settingsModal"></div>
+      <div class="modal-sheet modal-sheet-tall">
+        <div class="modal-header">
+          <h3 id="settingsModalTitle" class="modal-title">数据管理与设置</h3>
+          <button type="button" class="modal-close" data-close-modal="settingsModal">✕</button>
+        </div>
+        <div class="modal-body">
+          <div class="settings-block">
+            <h4 class="settings-heading">导出与备份</h4>
+            <div class="settings-btn-col">
+              <button type="button" id="btnExportAllCsv" class="btn btn-teal btn-block">导出全部记录为 Excel (CSV)</button>
+              <button type="button" id="btnBackupJson" class="btn btn-outline btn-block">下载 JSON 全量备份</button>
+              <label class="btn btn-outline btn-block file-btn-label">
+                从 JSON 备份恢复
+                <input type="file" id="inpRestoreJson" accept=".json,application/json" class="hidden-file-input" />
+              </label>
+            </div>
+          </div>
+
+          <div class="settings-block">
+            <h4 class="settings-heading">常用维保单位 / 记忆标签</h4>
+            <div class="inline-input-row">
+              <input type="text" id="inpNewPresetUnit" class="text-input flex-1" placeholder="输入常用维保单位或标题" />
+              <button type="button" id="btnAddPresetUnit" class="btn btn-small btn-primary">添加</button>
+            </div>
+            <div id="presetUnitsManager" class="chip-wrap"></div>
+          </div>
+
+          <div class="settings-block danger-zone">
+            <h4 class="settings-heading">重置</h4>
+            <div class="editor-btn-row">
+              <button type="button" id="btnResetDemo" class="btn btn-outline btn-grow">载入演示示例</button>
+              <button type="button" id="btnClearAllData" class="btn btn-danger btn-grow">清空全部数据</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== 弹窗：剪贴板降级手动复制 ==================== -->
+    <div id="copyFallbackModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="copyFallbackTitle">
+      <div class="modal-backdrop" data-close-modal="copyFallbackModal"></div>
+      <div class="modal-sheet">
+        <div class="modal-header">
+          <h3 id="copyFallbackTitle" class="modal-title">请长按全选复制文本</h3>
+          <button type="button" class="modal-close" data-close-modal="copyFallbackModal">✕</button>
+        </div>
+        <div class="modal-body">
+          <textarea id="txtCopyFallback" class="text-area copy-fallback-area" rows="10" readonly></textarea>
+        </div>
+        <div class="modal-footer">
+          <button type="button" id="btnSelectFallbackText" class="btn btn-primary btn-grow">全选文本</button>
+          <button type="button" class="btn btn-outline" data-close-modal="copyFallbackModal">关闭</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+  </div>
+</body>
+</html>
