@@ -1,8 +1,8 @@
-const CACHE_NAME = 'elevator-inspector-v12';
+const CACHE_NAME = 'elevator-inspector-v13';
 const ASSETS = [
   './',
-  './styles.css?v=12',
-  './app.js?v=12',
+  './styles.css?v=13',
+  './app.js?v=13',
   './manifest.json',
   './icon.svg',
   './icon-180.png',

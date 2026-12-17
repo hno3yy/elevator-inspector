@@ -11,8 +11,8 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="apple-touch-icon" sizes="180x180" href="./icon-180.png" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=12" />
-  <script src="./app.js?v=12" defer></script>
+  <link rel="stylesheet" href="./styles.css?v=13" />
+  <script src="./app.js?v=13" defer></script>
 </head>
 <body>
   <div class="app-shell">
@@ -53,6 +53,14 @@
           <button type="button" id="btnEditDayTitle" class="day-header-edit-btn">改日期/标题</button>
         </section>
 
+        <section id="draftResumeBanner" class="draft-banner hidden" aria-label="未完成草稿">
+          <div class="draft-banner-text" id="draftBannerText"></div>
+          <div class="draft-banner-actions">
+            <button type="button" id="btnResumeDraft" class="draft-btn-resume">继续填写</button>
+            <button type="button" id="btnDiscardDraft" class="draft-btn-discard">丢弃</button>
+          </div>
+        </section>
+
         <section id="recordsContainer" class="records-container" aria-label="检验记录列表">
           <!-- 动态渲染按使用单位分组的设备卡片 -->
         </section>
@@ -81,6 +89,10 @@
       </header>
 
       <form id="editorForm" class="editor-body" autocomplete="off">
+        <div id="copyConfirmBanner" class="copy-confirm-banner hidden">
+          已继承上一台配置（已自动清空编号、备注与检验条款），请核对后再保存
+        </div>
+
         <!-- 设备大类切换（电梯 / 厂车 / 起重） -->
         <section class="form-card">
           <div id="grpEquipType" class="equip-switcher">
@@ -242,9 +254,10 @@
           <span class="preview-label">生成预览：</span>
           <span id="editorPreviewText" class="preview-text"></span>
         </div>
-        <div class="editor-btn-row">
-          <button type="button" id="btnSaveRecord" class="btn btn-outline btn-grow">保存</button>
-          <button type="button" id="btnSaveAndNext" class="btn btn-primary btn-grow">保存并再记一台</button>
+        <div class="editor-btn-row-3">
+          <button type="button" id="btnSaveRecord" class="btn btn-outline">保存</button>
+          <button type="button" id="btnSaveAndSameUnit" class="btn btn-outline">同单位新增</button>
+          <button type="button" id="btnSaveAndCopyConfig" class="btn btn-primary">复制配置新增</button>
         </div>
       </footer>
     </div>

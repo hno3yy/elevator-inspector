@@ -2,11 +2,18 @@
   'use strict';
 
   const STORAGE_KEY = 'elevator_inspector_v1';
+  const DRAFT_KEY = 'elevator_inspector_draft_v1';
 
   const EQUIP_LABELS = {
     elevator: '电梯',
     vehicle: '厂车',
     crane: '起重'
+  };
+
+  const UNIT_LABEL_PLACEHOLDERS = {
+    elevator: '如：1号梯、南梯（选填）',
+    vehicle: '如：1#叉车、车间2号车（选填）',
+    crane: '如：东跨10t行车、1#门吊（选填）'
   };
 
   const CATEGORIES = ['直梯', '扶梯', '杂物'];
@@ -375,6 +382,7 @@
   let editorState = {
     mode: 'new', // 'new' | 'edit' | 'copy'
     editingId: null,
+    dirty: false,
     floorStartNeg: false,
     unitMetaExpanded: false,
     expandedClauses: {},
@@ -443,7 +451,7 @@
       unitLabel: '',
       // Elevator
       elevatorCategory: '直梯', // '直梯' | '扶梯' | '杂物'
-      machineRoomType: '有机房',
+      machineRoomType: '',
       machineRoomMode: '',
       usageType: '',
       inspectionTags: [],
@@ -489,10 +497,68 @@
       craneLighting: '',
       // Common
       remark: '',
+      photos: [],
       recordedAt: nowTimeHm(),
       createdAt: Date.now(),
       ...overrides
     };
+  }
+
+  function buildCopiedRecord(src) {
+    const cloned = JSON.parse(JSON.stringify(src));
+    cloned.id = uid('rec');
+    cloned.unitLabel = '';
+    cloned.remark = '';
+    cloned.inspectionNote = '';
+    cloned.vehicleChecks = {};
+    cloned.vehicleMfgDate = '';
+    cloned.photos = [];
+    cloned.recordedAt = nowTimeHm();
+    cloned.createdAt = Date.now();
+    return cloned;
+  }
+
+  function loadDraft() {
+    try {
+      const raw = localStorage.getItem(DRAFT_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || !parsed.draft || typeof parsed.draft !== 'object') return null;
+      return parsed;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function persistDraft() {
+    if (!editorState.dirty || !editorState.draft) return;
+    if ($('editorView').classList.contains('hidden')) return;
+    try {
+      const ses = getActiveSession();
+      const payload = {
+        mode: editorState.mode,
+        editingId: editorState.editingId,
+        sessionId: ses ? ses.id : '',
+        savedAt: nowTimeHm(),
+        draft: editorState.draft,
+        unitMetaDraft: {
+          safetyManager: $('inpUnitSafetyMgr').value.trim(),
+          maintenanceUnit: $('inpUnitMaint').value.trim()
+        }
+      };
+      localStorage.setItem(DRAFT_KEY, JSON.stringify(payload));
+    } catch (e) {}
+  }
+
+  function clearDraft() {
+    try {
+      localStorage.removeItem(DRAFT_KEY);
+    } catch (e) {}
+  }
+
+  function markDirtyAndPersist() {
+    editorState.dirty = true;
+    persistDraft();
   }
 
   function createBlankState() {
@@ -631,8 +697,6 @@
       machineRoomType = '';
     } else if (elevatorCategory === '扶梯') {
       machineRoomType = '';
-    } else if (elevatorCategory === '直梯' && !machineRoomType) {
-      machineRoomType = '有机房';
     }
 
     const oldTags = Array.isArray(r.inspectionTags) ? [...r.inspectionTags] : [];
@@ -916,11 +980,11 @@
     tokens.push(head);
 
     if (cat === '直梯') {
-      const mr = r.machineRoomType || '直梯';
+      const mr = r.machineRoomType || '';
       const baseType = `${mr}${r.usageType || ''}`;
       if (mr === '有机房' && r.machineRoomMode) {
         push(`${baseType}（${r.machineRoomMode}）`);
-      } else {
+      } else if (baseType) {
         push(baseType);
       }
     }
@@ -1064,6 +1128,19 @@
   function renderMain() {
     const ses = getActiveSession();
     $('demoBanner').classList.toggle('hidden', state.demoBannerDismissed);
+
+    const savedDraft = loadDraft();
+    const draftBanner = $('draftResumeBanner');
+    if (savedDraft && savedDraft.draft) {
+      const eqName = EQUIP_LABELS[savedDraft.draft.equipmentType] || '设备';
+      const proj = (savedDraft.draft.projectName || '').trim() || '未填单位';
+      const timeStr = savedDraft.savedAt ? `（${savedDraft.savedAt}）` : '';
+      $('draftBannerText').textContent = `继续上次未完成记录：${eqName} · ${proj}${timeStr}`;
+      draftBanner.classList.remove('hidden');
+    } else {
+      draftBanner.classList.add('hidden');
+    }
+
     if (!ses) return;
 
     const daySessions = getSessionsByDate(ses.date);
@@ -1112,7 +1189,7 @@
                 </div>
                 <div class="record-actions">
                   <button type="button" class="card-btn card-btn-copy" data-action="copy-next" data-id="${escapeHtml(rec.id)}">
-                    复制下一台
+                    复制配置
                   </button>
                   <button type="button" class="card-btn card-btn-edit" data-action="edit" data-id="${escapeHtml(rec.id)}">
                     编辑
@@ -1245,28 +1322,47 @@
     $('unitMetaArrow').textContent = editorState.unitMetaExpanded ? '▴' : '▾';
   }
 
-  function openEditor(mode, recordOrEquipType = 'elevator') {
+  function openEditor(mode, payload = 'elevator') {
     const ses = getActiveSession();
-    editorState.mode = mode;
     editorState.expandedClauses = {};
     editorState.unitMetaExpanded = false;
 
-    if (mode === 'edit' && typeof recordOrEquipType === 'object') {
-      editorState.editingId = recordOrEquipType.id;
-      editorState.draft = JSON.parse(JSON.stringify(recordOrEquipType));
+    if (mode === 'resume' && payload && typeof payload === 'object') {
+      const saved = payload;
+      editorState.mode = saved.mode === 'edit' ? 'edit' : (saved.mode === 'copy' ? 'copy' : 'new');
+      editorState.editingId = saved.editingId || null;
+      editorState.dirty = true;
+      editorState.draft = createEmptyRecord(saved.draft);
+      $('editorTitle').textContent = editorState.mode === 'edit'
+        ? `编辑${EQUIP_LABELS[editorState.draft.equipmentType] || '记录'}`
+        : (editorState.mode === 'copy' ? '复制配置新增' : `新增${EQUIP_LABELS[editorState.draft.equipmentType] || '记录'}`);
+    } else if (mode === 'edit' && payload && typeof payload === 'object') {
+      editorState.mode = 'edit';
+      editorState.editingId = payload.id;
+      editorState.dirty = false;
+      editorState.draft = createEmptyRecord(JSON.parse(JSON.stringify(payload)));
       $('editorTitle').textContent = `编辑${EQUIP_LABELS[editorState.draft.equipmentType] || '记录'}`;
-    } else if (mode === 'copy' && typeof recordOrEquipType === 'object') {
+    } else if (mode === 'copy' && payload && typeof payload === 'object') {
+      editorState.mode = 'copy';
       editorState.editingId = null;
-      const cloned = JSON.parse(JSON.stringify(recordOrEquipType));
-      cloned.id = uid('rec');
-      cloned.unitLabel = '';
-      cloned.recordedAt = nowTimeHm();
-      cloned.createdAt = Date.now();
-      editorState.draft = cloned;
-      $('editorTitle').textContent = '复制下一台';
+      editorState.dirty = false;
+      editorState.draft = buildCopiedRecord(payload);
+      $('editorTitle').textContent = '复制配置新增';
+    } else if (mode === 'same-unit' && payload && typeof payload === 'object') {
+      editorState.mode = 'new';
+      editorState.editingId = null;
+      editorState.dirty = false;
+      editorState.draft = createEmptyRecord({
+        equipmentType: payload.equipType || 'elevator',
+        projectName: payload.projectName || '',
+        recordedAt: nowTimeHm()
+      });
+      $('editorTitle').textContent = `新增${EQUIP_LABELS[editorState.draft.equipmentType] || '记录'}`;
     } else {
+      editorState.mode = 'new';
       editorState.editingId = null;
-      const equipType = typeof recordOrEquipType === 'string' ? recordOrEquipType : 'elevator';
+      editorState.dirty = false;
+      const equipType = typeof payload === 'string' ? payload : 'elevator';
       const lastRec = ses && ses.records.length > 0 ? ses.records[ses.records.length - 1] : null;
       editorState.draft = createEmptyRecord({
         equipmentType: equipType,
@@ -1276,15 +1372,21 @@
       $('editorTitle').textContent = `新增${EQUIP_LABELS[equipType] || '记录'}`;
     }
 
+    $('copyConfirmBanner').classList.toggle('hidden', editorState.mode !== 'copy');
     $('editorView').classList.remove('hidden');
     $('editorView').setAttribute('aria-hidden', 'false');
     $('editorForm').scrollTop = 0;
 
     syncEditorInputsFromDraft();
     loadUnitMetaInputsForProject(editorState.draft.projectName);
+    if (mode === 'resume' && payload && payload.unitMetaDraft) {
+      if (payload.unitMetaDraft.safetyManager) $('inpUnitSafetyMgr').value = payload.unitMetaDraft.safetyManager;
+      if (payload.unitMetaDraft.maintenanceUnit) $('inpUnitMaint').value = payload.unitMetaDraft.maintenanceUnit;
+      updateUnitMetaSummary();
+    }
     renderEditorDynamicParts();
 
-    if (mode === 'copy') {
+    if (mode === 'copy' || mode === 'same-unit') {
       setTimeout(() => $('inpUnitLabel').focus(), 80);
     }
   }
@@ -1368,10 +1470,11 @@
     const d = editorState.draft;
     const eq = d.equipmentType || 'elevator';
 
-    // 设备大类切换按钮高亮
+    // 设备大类切换按钮高亮与动态提示
     $('grpEquipType').querySelectorAll('.equip-tab-btn').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.equipType === eq);
     });
+    $('inpUnitLabel').placeholder = UNIT_LABEL_PLACEHOLDERS[eq] || '选填';
 
     // 最近使用单位
     renderChipList(
@@ -1411,7 +1514,7 @@
 
       if (isStraight) {
         renderTableRows('straightTableList', STRAIGHT_TABLE_ROWS, d, (row, rec) => {
-          if (row.field === 'machineRoomType' && (rec.machineRoomType || '有机房') === '有机房') {
+          if (row.field === 'machineRoomType' && rec.machineRoomType === '有机房') {
             const curMode = rec.machineRoomMode || '';
             return `
               <div class="table-sub-row">
@@ -1476,7 +1579,7 @@
     arr.push(value);
   }
 
-  function commitEditorDraft(andNext) {
+  function commitEditorDraft(nextMode = 'close') {
     const d = editorState.draft;
     d.projectName = $('inpProjectName').value.trim() || '未命名单位';
     d.unitLabel = $('inpUnitLabel').value.trim();
@@ -1493,7 +1596,7 @@
         d.machineRoomType = '';
         d.machineRoomMode = '';
         d.usageType = '';
-      } else if ((d.machineRoomType || '有机房') !== '有机房') {
+      } else if (d.machineRoomType !== '有机房') {
         d.machineRoomMode = '';
       }
     }
@@ -1522,11 +1625,16 @@
       ses.records.push(d);
     }
 
+    clearDraft();
+    editorState.dirty = false;
     saveState();
     renderMain();
 
-    if (andNext) {
-      showToast('已保存，继续记下一台');
+    if (nextMode === 'same-unit') {
+      showToast('已保存，同单位继续新增');
+      openEditor('same-unit', { equipType: d.equipmentType, projectName: d.projectName });
+    } else if (nextMode === 'copy-config') {
+      showToast('已保存，已复制配置');
       openEditor('copy', d);
     } else {
       showToast('已保存记录');
@@ -1881,6 +1989,23 @@
     });
 
     $('btnEditDayTitle').addEventListener('click', openSessionModal);
+    $('btnResumeDraft').addEventListener('click', () => {
+      const saved = loadDraft();
+      if (!saved) {
+        renderMain();
+        return;
+      }
+      if (saved.sessionId) {
+        const targetSes = state.sessions.find((s) => s.id === saved.sessionId);
+        if (targetSes) state.activeSessionId = targetSes.id;
+      }
+      openEditor('resume', saved);
+    });
+    $('btnDiscardDraft').addEventListener('click', () => {
+      clearDraft();
+      renderMain();
+      showToast('已丢弃未完成草稿');
+    });
     $('btnAddElevator').addEventListener('click', () => openEditor('new', 'elevator'));
     $('btnAddVehicle').addEventListener('click', () => openEditor('new', 'vehicle'));
     $('btnAddCrane').addEventListener('click', () => openEditor('new', 'crane'));
@@ -1955,21 +2080,47 @@
     });
 
     // 编辑器顶栏与底栏按钮
-    $('btnEditorCancel').addEventListener('click', closeEditor);
-    $('btnEditorSaveTop').addEventListener('click', () => commitEditorDraft(false));
-    $('btnSaveRecord').addEventListener('click', () => commitEditorDraft(false));
-    $('btnSaveAndNext').addEventListener('click', () => commitEditorDraft(true));
+    $('btnEditorCancel').addEventListener('click', () => {
+      if (editorState.dirty && !confirm('放弃当前未保存的记录吗？')) return;
+      clearDraft();
+      editorState.dirty = false;
+      closeEditor();
+      renderMain();
+    });
+    $('btnEditorSaveTop').addEventListener('click', () => commitEditorDraft('close'));
+    $('btnSaveRecord').addEventListener('click', () => commitEditorDraft('close'));
+    $('btnSaveAndSameUnit').addEventListener('click', () => commitEditorDraft('same-unit'));
+    $('btnSaveAndCopyConfig').addEventListener('click', () => commitEditorDraft('copy-config'));
 
-    // 设备大类切换
+    // 设备大类切换（清空上一设备专属字段与编号，避免串号）
     $('grpEquipType').addEventListener('click', (e) => {
       const btn = e.target.closest('[data-equip-type]');
       if (!btn) return;
       const nextEq = btn.dataset.equipType;
-      editorState.draft.equipmentType = nextEq;
-      if (editorState.mode !== 'edit') {
+      const old = editorState.draft;
+      if (!old || nextEq === old.equipmentType) return;
+
+      if (editorState.mode === 'edit' && !confirm('切换设备大类将清空原设备的专属参数，确定切换吗？')) {
+        return;
+      }
+
+      editorState.draft = createEmptyRecord({
+        id: old.id,
+        equipmentType: nextEq,
+        projectName: old.projectName || '',
+        remark: old.remark || '',
+        recordedAt: old.recordedAt || nowTimeHm(),
+        createdAt: old.createdAt || Date.now()
+      });
+      if (editorState.mode === 'edit') {
+        $('editorTitle').textContent = `编辑${EQUIP_LABELS[nextEq] || '记录'}`;
+      } else {
         $('editorTitle').textContent = `新增${EQUIP_LABELS[nextEq] || '记录'}`;
       }
+      syncEditorInputsFromDraft();
+      loadUnitMetaInputsForProject(editorState.draft.projectName);
       renderEditorDynamicParts();
+      markDirtyAndPersist();
     });
 
     $('btnClearProject').addEventListener('click', () => {
@@ -1978,6 +2129,7 @@
       loadUnitMetaInputsForProject('');
       $('inpProjectName').focus();
       renderEditorDynamicParts();
+      markDirtyAndPersist();
     });
 
     $('unitQuickChips').addEventListener('click', (e) => {
@@ -1986,14 +2138,21 @@
       editorState.draft.unitLabel = btn.dataset.quickUnit;
       $('inpUnitLabel').value = editorState.draft.unitLabel;
       updateEditorPreview();
+      markDirtyAndPersist();
     });
 
     $('btnToggleUnitMeta').addEventListener('click', () => {
       editorState.unitMetaExpanded = !editorState.unitMetaExpanded;
       updateUnitMetaSummary();
     });
-    $('inpUnitSafetyMgr').addEventListener('input', updateUnitMetaSummary);
-    $('inpUnitMaint').addEventListener('input', updateUnitMetaSummary);
+    $('inpUnitSafetyMgr').addEventListener('input', () => {
+      updateUnitMetaSummary();
+      markDirtyAndPersist();
+    });
+    $('inpUnitMaint').addEventListener('input', () => {
+      updateUnitMetaSummary();
+      markDirtyAndPersist();
+    });
 
     // 编辑器表单事件委托（所有表格/按钮/条款）
     $('editorForm').addEventListener('click', (e) => {
@@ -2013,6 +2172,7 @@
         editorState.draft.vehicleChecks[code] = editorState.draft.vehicleChecks[code] === val ? '' : val;
         renderVehicleChecks(editorState.draft);
         updateEditorPreview();
+        markDirtyAndPersist();
         return;
       }
 
@@ -2025,13 +2185,15 @@
         $('inpProjectName').value = d.projectName;
         loadUnitMetaInputsForProject(d.projectName);
         renderEditorDynamicParts();
+        markDirtyAndPersist();
       } else if (btn.dataset.category !== undefined) {
         d.elevatorCategory = btn.dataset.category;
-        if (d.elevatorCategory === '直梯' && !d.machineRoomType) d.machineRoomType = '有机房';
         renderEditorDynamicParts();
+        markDirtyAndPersist();
       } else if (btn.dataset.inspTag !== undefined) {
         toggleMultiWithExclusives(d.inspectionTags, btn.dataset.inspTag);
         renderEditorDynamicParts();
+        markDirtyAndPersist();
       } else if (btn.dataset.floorStartQuick !== undefined) {
         const val = btn.dataset.floorStartQuick;
         d.floorStart = val;
@@ -2046,31 +2208,33 @@
         $('btnFloorStartNeg').setAttribute('aria-pressed', editorState.floorStartNeg ? 'true' : 'false');
         renderFloorStartQuick();
         updateEditorPreview();
+        markDirtyAndPersist();
         const endInp = $('inpFloorEnd');
         endInp.focus();
         if (endInp.value) endInp.select();
       } else if (btn.dataset.tableField !== undefined) {
         const field = btn.dataset.tableField;
         const val = btn.dataset.tableVal;
-        if (field === 'machineRoomType') {
-          d.machineRoomType = val;
-        } else {
-          toggleSingle(field, val);
-        }
+        toggleSingle(field, val);
         renderEditorDynamicParts();
+        markDirtyAndPersist();
       } else if (btn.dataset.feature !== undefined) {
         toggleMultiWithExclusives(d.features, btn.dataset.feature);
         renderEditorDynamicParts();
+        markDirtyAndPersist();
       } else if (btn.dataset.escTag !== undefined) {
         toggleMultiWithExclusives(d.escalatorTags, btn.dataset.escTag);
         renderEditorDynamicParts();
+        markDirtyAndPersist();
       } else if (btn.dataset.dwTag !== undefined) {
         toggleMultiWithExclusives(d.dumbwaiterTags, btn.dataset.dwTag);
         renderEditorDynamicParts();
+        markDirtyAndPersist();
       } else if (btn.dataset.brand !== undefined) {
         toggleSingle('brand', btn.dataset.brand);
         $('inpBrand').value = d.brand;
         renderEditorDynamicParts();
+        markDirtyAndPersist();
       }
     });
 
@@ -2079,9 +2243,11 @@
       if (e.target.id === 'inpCraneLeft') {
         editorState.draft.craneCantileverLeft = e.target.value;
         updateEditorPreview();
+        markDirtyAndPersist();
       } else if (e.target.id === 'inpCraneRight') {
         editorState.draft.craneCantileverRight = e.target.value;
         updateEditorPreview();
+        markDirtyAndPersist();
       }
     });
 
@@ -2093,19 +2259,22 @@
       editorState.draft.floorStart = computeFloorStartFromUi();
       renderFloorStartQuick();
       updateEditorPreview();
+      markDirtyAndPersist();
     });
 
-    // 输入框实时同步预览
+    // 输入框实时同步预览并保存草稿
     const syncField = (inputId, field) => {
       $(inputId).addEventListener('input', (e) => {
         editorState.draft[field] = e.target.value;
         updateEditorPreview();
+        markDirtyAndPersist();
       });
     };
     $('inpProjectName').addEventListener('input', (e) => {
       editorState.draft.projectName = e.target.value;
       loadUnitMetaInputsForProject(e.target.value);
       updateEditorPreview();
+      markDirtyAndPersist();
     });
     syncField('inpUnitLabel', 'unitLabel');
     syncField('inpInspectionNote', 'inspectionNote');
@@ -2113,6 +2282,7 @@
       editorState.draft.floorStart = computeFloorStartFromUi();
       renderFloorStartQuick();
       updateEditorPreview();
+      markDirtyAndPersist();
     });
     syncField('inpFloorEnd', 'floorEnd');
     syncField('inpBrand', 'brand');
@@ -2258,16 +2428,18 @@
     });
 
     $('btnResetDemo').addEventListener('click', () => {
-      if (!confirm('确定恢复为初始示例数据吗？当前记录将被替换。')) return;
+      if (!confirm('确定载入演示示例吗？当前记录将被替换。')) return;
+      clearDraft();
       state = createDemoState();
       saveState();
       renderMain();
       closeModal('settingsModal');
-      showToast('已恢复示例数据');
+      showToast('已载入演示示例');
     });
 
     $('btnClearAllData').addEventListener('click', () => {
       if (!confirm('确定清空全部日程和记录吗？清空后将建立一个空白今日日程。')) return;
+      clearDraft();
       const freshId = uid('ses');
       state = {
         activeSessionId: freshId,

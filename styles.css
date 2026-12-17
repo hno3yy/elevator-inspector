@@ -1048,6 +1048,77 @@ body {
   gap: 8px;
 }
 
+.editor-btn-row-3 {
+  display: grid;
+  grid-template-columns: 72px 1fr 1.15fr;
+  gap: 6px;
+}
+
+.editor-btn-row-3 .btn {
+  min-height: 44px;
+  padding: 8px 6px;
+  font-size: 14px;
+}
+
+/* ==================== Draft Resume & Copy Confirm Banners ==================== */
+.draft-banner {
+  background: #FFFBEB;
+  border: 1px solid #FDE68A;
+  color: #92400E;
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.draft-banner-text {
+  font-size: 13px;
+  font-weight: 700;
+  min-width: 0;
+  flex: 1;
+}
+
+.draft-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.draft-btn-resume {
+  border: 0;
+  background: #D97706;
+  color: #FFFFFF;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 7px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.draft-btn-discard {
+  border: 1px solid #F59E0B;
+  background: transparent;
+  color: #92400E;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 6px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.copy-confirm-banner {
+  background: var(--primary-soft);
+  border: 1px solid #BFDBFE;
+  color: var(--primary);
+  border-radius: 11px;
+  padding: 9px 12px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
 /* ==================== Modals ==================== */
 .modal {
   position: fixed;
