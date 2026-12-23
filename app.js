@@ -20,7 +20,7 @@
   const INSPECTION_TAGS = ['监督', '定期', '15年以上'];
   const FLOOR_START_QUICK = ['-3', '-2', '-1', '1', '2'];
   const BRAND_OPTIONS = ['日立', '东芝', '西奥', '森赫', '三菱', '奥的斯', '通力', '迅达', '蒂森'];
-  const FEATURE_OPTIONS = ['直吊', '夹绳器', '旁路', '自动救援', '防扒开电气', '有防爬', '无防爬'];
+  const FEATURE_OPTIONS = ['夹绳器', '旁路', '自动救援', '防扒开电气', '有防爬', '无防爬'];
 
   const STRAIGHT_TABLE_ROWS = [
     {
@@ -60,21 +60,32 @@
       ]
     },
     {
-      label: '反绳轮',
-      field: 'sheaveMaterial',
-      cols: 2,
+      label: '盘车装置',
+      field: 'handwheel',
+      cols: 3,
       options: [
-        { value: '金属反绳轮', label: '金属' },
-        { value: '非金属反绳轮', label: '非金属' }
+        { value: '有盘车轮', label: '有盘车' },
+        { value: '无盘车轮', label: '无盘车' },
+        { value: '盘车无电气', label: '无电气' }
       ]
     },
     {
-      label: '门锁',
-      field: 'carDoorLock',
+      label: '反绳轮',
+      field: 'sheaveMaterial',
+      cols: 3,
+      options: [
+        { value: '金属反绳轮', label: '金属' },
+        { value: '非金属反绳轮', label: '非金属' },
+        { value: '直吊', label: '直吊' }
+      ]
+    },
+    {
+      label: '对重',
+      field: 'counterweightMaterial',
       cols: 2,
       options: [
-        { value: '轿门锁', label: '轿门锁' },
-        { value: '开门限制', label: '开门限制' }
+        { value: '金属对重', label: '金属' },
+        { value: '非金属对重', label: '非金属' }
       ]
     },
     {
@@ -87,30 +98,12 @@
       ]
     },
     {
-      label: '安全窗',
-      field: 'safetyWindow',
-      cols: 2,
-      options: [
-        { value: '有安全窗', label: '有' },
-        { value: '无安全窗', label: '无' }
-      ]
-    },
-    {
       label: '补偿链',
       field: 'compensation',
       cols: 2,
       options: [
         { value: '有补偿', label: '有' },
         { value: '无补偿', label: '无' }
-      ]
-    },
-    {
-      label: '对重',
-      field: 'counterweightMaterial',
-      cols: 2,
-      options: [
-        { value: '金属对重', label: '金属' },
-        { value: '非金属对重', label: '非金属' }
       ]
     },
     {
@@ -124,13 +117,21 @@
       ]
     },
     {
-      label: '盘车装置',
-      field: 'handwheel',
-      cols: 3,
+      label: '门锁',
+      field: 'carDoorLock',
+      cols: 2,
       options: [
-        { value: '有盘车轮', label: '有盘车' },
-        { value: '无盘车轮', label: '无盘车' },
-        { value: '盘车无电气', label: '无电气' }
+        { value: '轿门锁', label: '轿门锁' },
+        { value: '开门限制', label: '开门限制' }
+      ]
+    },
+    {
+      label: '安全窗',
+      field: 'safetyWindow',
+      cols: 2,
+      options: [
+        { value: '有安全窗', label: '有' },
+        { value: '无安全窗', label: '无' }
       ]
     }
   ];
@@ -731,6 +732,8 @@
         if (!tractionType) tractionType = '钢带';
       } else if (f === '有安全窗' || f === '无安全窗') {
         if (!safetyWindow) safetyWindow = f;
+      } else if (f === '直吊') {
+        if (!sheaveMaterial) sheaveMaterial = '直吊';
       } else if (f === '有旁路') {
         features.push('旁路');
       } else if (f === '有自动救援') {
@@ -1000,14 +1003,14 @@
     if (cat === '直梯') {
       push(r.emergencyOps);
       push(r.brakeType);
-      push(r.sheaveMaterial);
-      push(r.carDoorLock);
-      push(r.tractionType);
-      push(r.safetyWindow);
-      push(r.compensation);
-      push(r.counterweightMaterial);
-      push(r.buffer);
       push(r.handwheel);
+      push(r.sheaveMaterial);
+      push(r.counterweightMaterial);
+      push(r.tractionType);
+      push(r.compensation);
+      push(r.buffer);
+      push(r.carDoorLock);
+      push(r.safetyWindow);
       (r.features || []).forEach(push);
     } else if (cat === '扶梯') {
       (r.escalatorTags || []).forEach(push);
