@@ -20,7 +20,7 @@
   const INSPECTION_TAGS = ['监督', '定期', '15年以上'];
   const FLOOR_START_QUICK = ['-3', '-2', '-1', '1', '2'];
   const BRAND_OPTIONS = ['日立', '东芝', '西奥', '森赫', '三菱', '奥的斯', '通力', '迅达', '蒂森'];
-  const FEATURE_OPTIONS = ['夹绳器', '旁路', '自动救援', '防扒开电气', '有防爬', '无防爬'];
+  const FEATURE_OPTIONS = ['有安全窗', '无安全窗', '夹绳器', '旁路', '自动救援', '防扒开电气', '有防爬', '无防爬'];
 
   const STRAIGHT_TABLE_ROWS = [
     {
@@ -39,6 +39,15 @@
       options: [
         { value: '客梯', label: '客梯' },
         { value: '货梯', label: '货梯' }
+      ]
+    },
+    {
+      label: '曳引型式',
+      field: 'tractionType',
+      cols: 2,
+      options: [
+        { value: '钢丝绳', label: '钢丝绳' },
+        { value: '钢带', label: '钢带' }
       ]
     },
     {
@@ -89,15 +98,6 @@
       ]
     },
     {
-      label: '曳引型式',
-      field: 'tractionType',
-      cols: 2,
-      options: [
-        { value: '钢丝绳', label: '钢丝绳' },
-        { value: '钢带', label: '钢带' }
-      ]
-    },
-    {
       label: '补偿链',
       field: 'compensation',
       cols: 2,
@@ -123,15 +123,6 @@
       options: [
         { value: '轿门锁', label: '轿门锁' },
         { value: '开门限制', label: '开门限制' }
-      ]
-    },
-    {
-      label: '安全窗',
-      field: 'safetyWindow',
-      cols: 2,
-      options: [
-        { value: '有安全窗', label: '有' },
-        { value: '无安全窗', label: '无' }
       ]
     }
   ];
@@ -369,6 +360,8 @@
   const MUTUAL_EXCLUSIVES = {
     '监督': '定期',
     '定期': '监督',
+    '有安全窗': '无安全窗',
+    '无安全窗': '有安全窗',
     '有防爬': '无防爬',
     '无防爬': '有防爬'
   };
@@ -610,13 +603,11 @@
               emergencyOps: '有紧急',
               brakeType: '鼓式',
               sheaveMaterial: '金属反绳轮',
-              carDoorLock: '轿门锁',
               tractionType: '钢丝绳',
-              safetyWindow: '有安全窗',
-              compensation: '有补偿',
               counterweightMaterial: '非金属对重',
               buffer: '液压',
               handwheel: '有盘车轮',
+              features: ['有安全窗'],
               recordedAt: '09:20'
             }),
             createEmptyRecord({
@@ -725,13 +716,10 @@
     const cwMat = r.counterweightMaterial === '全金属对重' ? '金属对重' : (r.counterweightMaterial || '');
 
     let tractionType = r.tractionType || '';
-    let safetyWindow = r.safetyWindow || '';
     const features = [];
     (Array.isArray(r.features) ? r.features : []).forEach((f) => {
       if (f === '钢带') {
         if (!tractionType) tractionType = '钢带';
-      } else if (f === '有安全窗' || f === '无安全窗') {
-        if (!safetyWindow) safetyWindow = f;
       } else if (f === '直吊') {
         if (!sheaveMaterial) sheaveMaterial = '直吊';
       } else if (f === '有旁路') {
@@ -742,6 +730,11 @@
         features.push(f);
       }
     });
+    if ((r.safetyWindow === '有安全窗' || r.safetyWindow === '无安全窗')
+      && !features.includes('有安全窗')
+      && !features.includes('无安全窗')) {
+      features.push(r.safetyWindow);
+    }
 
     const dumbwaiterTags = Array.isArray(r.dumbwaiterTags)
       ? r.dumbwaiterTags.map((t) => (t === '底坑不能进' ? '底坑不可进入' : t))
@@ -785,7 +778,7 @@
       sheaveMaterial,
       counterweightMaterial: cwMat,
       tractionType,
-      safetyWindow,
+      safetyWindow: '',
       features,
       dumbwaiterTags,
       escalatorTags,
@@ -1001,17 +994,21 @@
     }
 
     if (cat === '直梯') {
+      const hidden = getHiddenStraightFields(r);
+      push(r.tractionType);
       push(r.emergencyOps);
       push(r.brakeType);
-      push(r.handwheel);
-      push(r.sheaveMaterial);
+      if (!hidden.has('handwheel')) push(r.handwheel);
+      if (!hidden.has('sheaveMaterial')) push(r.sheaveMaterial);
       push(r.counterweightMaterial);
-      push(r.tractionType);
-      push(r.compensation);
+      if (!hidden.has('compensation')) push(r.compensation);
       push(r.buffer);
-      push(r.carDoorLock);
-      push(r.safetyWindow);
-      (r.features || []).forEach(push);
+      if (!hidden.has('carDoorLock')) push(r.carDoorLock);
+      const feats = Array.isArray(r.features) ? r.features : [];
+      if (r.safetyWindow && !feats.includes(r.safetyWindow)) {
+        push(r.safetyWindow);
+      }
+      feats.forEach(push);
     } else if (cat === '扶梯') {
       (r.escalatorTags || []).forEach(push);
     } else if (cat === '杂物') {
@@ -1020,6 +1017,22 @@
 
     push(r.remark);
     return tokens.join('，');
+  }
+
+  function getHiddenStraightFields(rec) {
+    const hidden = new Set();
+    if (!rec) return hidden;
+    if (Array.isArray(rec.inspectionTags) && rec.inspectionTags.includes('定期')) {
+      hidden.add('compensation');
+      hidden.add('carDoorLock');
+    }
+    if (rec.machineRoomType === '无机房') {
+      hidden.add('handwheel');
+    }
+    if (rec.tractionType === '钢带') {
+      hidden.add('sheaveMaterial');
+    }
+    return hidden;
   }
 
   function groupRecordsByProject(records) {
@@ -1516,7 +1529,9 @@
       renderFloorStartQuick();
 
       if (isStraight) {
-        renderTableRows('straightTableList', STRAIGHT_TABLE_ROWS, d, (row, rec) => {
+        const hiddenFields = getHiddenStraightFields(d);
+        const visibleStraightRows = STRAIGHT_TABLE_ROWS.filter((row) => !hiddenFields.has(row.field));
+        renderTableRows('straightTableList', visibleStraightRows, d, (row, rec) => {
           if (row.field === 'machineRoomType' && rec.machineRoomType === '有机房') {
             const curMode = rec.machineRoomMode || '';
             return `
@@ -1599,8 +1614,13 @@
         d.machineRoomType = '';
         d.machineRoomMode = '';
         d.usageType = '';
-      } else if (d.machineRoomType !== '有机房') {
-        d.machineRoomMode = '';
+      } else {
+        if (d.machineRoomType !== '有机房') {
+          d.machineRoomMode = '';
+        }
+        getHiddenStraightFields(d).forEach((f) => {
+          d[f] = '';
+        });
       }
     }
 
