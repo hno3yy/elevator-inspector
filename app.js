@@ -20,7 +20,7 @@
   const INSPECTION_TAGS = ['监督', '定期', '15年以上'];
   const FLOOR_START_QUICK = ['-3', '-2', '-1', '1', '2'];
   const BRAND_OPTIONS = ['日立', '东芝', '西奥', '森赫', '三菱', '奥的斯', '通力', '迅达', '蒂森'];
-  const FEATURE_OPTIONS = ['有安全窗', '无安全窗', '夹绳器', '旁路', '自动救援', '防扒开电气', '有防爬', '无防爬'];
+  const FEATURE_OPTIONS = ['有安全窗', '全金属对重', '夹绳器', '旁路', '自动救援'];
 
   const STRAIGHT_TABLE_ROWS = [
     {
@@ -86,15 +86,6 @@
         { value: '金属反绳轮', label: '金属' },
         { value: '非金属反绳轮', label: '非金属' },
         { value: '直吊', label: '直吊' }
-      ]
-    },
-    {
-      label: '对重',
-      field: 'counterweightMaterial',
-      cols: 2,
-      options: [
-        { value: '金属对重', label: '金属' },
-        { value: '非金属对重', label: '非金属' }
       ]
     },
     {
@@ -507,6 +498,9 @@
     cloned.vehicleChecks = {};
     cloned.vehicleMfgDate = '';
     cloned.photos = [];
+    if (Array.isArray(cloned.features)) {
+      cloned.features = cloned.features.filter((f) => FEATURE_OPTIONS.includes(f));
+    }
     cloned.recordedAt = nowTimeHm();
     cloned.createdAt = Date.now();
     return cloned;
@@ -604,7 +598,6 @@
               brakeType: '鼓式',
               sheaveMaterial: '金属反绳轮',
               tractionType: '钢丝绳',
-              counterweightMaterial: '非金属对重',
               buffer: '液压',
               handwheel: '有盘车轮',
               features: ['有安全窗'],
@@ -713,7 +706,6 @@
       else sheaveMaterial = r.counterweight;
     }
 
-    const cwMat = r.counterweightMaterial === '全金属对重' ? '金属对重' : (r.counterweightMaterial || '');
 
     let tractionType = r.tractionType || '';
     const features = [];
@@ -734,6 +726,10 @@
       && !features.includes('有安全窗')
       && !features.includes('无安全窗')) {
       features.push(r.safetyWindow);
+    }
+    if ((r.counterweightMaterial === '金属对重' || r.counterweightMaterial === '全金属对重')
+      && !features.includes('全金属对重')) {
+      features.push('全金属对重');
     }
 
     const dumbwaiterTags = Array.isArray(r.dumbwaiterTags)
@@ -776,7 +772,7 @@
       inspectionTags,
       inspectionNote: noteParts.join('、'),
       sheaveMaterial,
-      counterweightMaterial: cwMat,
+      counterweightMaterial: '',
       tractionType,
       safetyWindow: '',
       features,
@@ -1000,7 +996,6 @@
       push(r.brakeType);
       if (!hidden.has('handwheel')) push(r.handwheel);
       if (!hidden.has('sheaveMaterial')) push(r.sheaveMaterial);
-      push(r.counterweightMaterial);
       if (!hidden.has('compensation')) push(r.compensation);
       push(r.buffer);
       if (!hidden.has('carDoorLock')) push(r.carDoorLock);
